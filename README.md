@@ -1,178 +1,86 @@
-# 🧭 Task Tracker Backend
+# Task Tracker Backend
 
-[![Build](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
-[![Java](https://img.shields.io/badge/Java-21-blue.svg)]()
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.0-brightgreen.svg)]()
-[![License](https://img.shields.io/badge/license-MIT-yellow.svg)]()
-[![Database](https://img.shields.io/badge/database-H2%20%7C%20MySQL-lightgrey.svg)]()
+![CI](https://github.com/Ajay9760/Task-Tracker/actions/workflows/ci.yml/badge.svg)
 
-A powerful **Spring Boot–based backend** for managing tasks efficiently.  
-This project is designed for both personal productivity and team collaboration, offering a secure REST API for user management and task operations.
+A Spring Boot REST API for team task management: users register, form teams, and
+create, assign, search and track tasks. Secured with stateless JWT authentication.
 
----
+**Stack:** Java 21 · Spring Boot 3.5 · Spring Security · Spring Data JPA/Hibernate · PostgreSQL ·
+JUnit 5 · Mockito · H2 (tests) · Docker · GitHub Actions
 
-## 📋 Table of Contents
-- [Overview](#overview)
-- [Features](#features)
-- [Tech Stack](#tech-stack)
-- [Project Structure](#project-structure)
-- [Getting Started](#getting-started)
-- [Configuration](#configuration)
-- [Running the Application](#running-the-application)
-- [API Endpoints](#api-endpoints)
-- [Contributing](#contributing)
-- [License](#license)
-- [Contact](#contact)
+## Features
 
----
+- Registration and login with BCrypt-hashed passwords and JWT access tokens
+- Teams with members; tasks belong to a team and are only visible to its members
+- Task create / update / assign / status change / delete with ownership rules
+  (creator, team owner or assignee, depending on the action)
+- Paginated task listing with status filter and case-insensitive title/description search
+- Comments on tasks
+- Bean-validated request DTOs and a global exception handler that maps errors to
+  400 / 403 / 404 / 409 responses
 
-## 🌟 Overview
-
-**Task Tracker** is a Spring Boot web backend that provides RESTful APIs for managing user accounts and their associated tasks.  
-It supports creating, updating, deleting, and tracking the progress of tasks while maintaining secure user authentication.
-
----
-
-## 🚀 Features
-
-✅ User registration & login (JWT authentication)  
-✅ Create, update, delete, and view tasks  
-✅ Assign tasks to users  
-✅ Track task completion status  
-✅ Exception handling & validation  
-✅ Secure API endpoints  
-✅ H2/MySQL database configuration  
-✅ Clean modular architecture (Controller → Service → Repository)
-
----
-
-## 🧩 Tech Stack
-
-| Layer | Technology |
-|-------|-------------|
-| **Backend Framework** | Spring Boot 3.3+ |
-| **Language** | Java 21 |
-| **Build Tool** | Maven |
-| **Database** | H2 (dev)  |
-| **Security** | Spring Security + JWT |
-| **ORM** | Spring Data JPA |
-| **Validation** | Hibernate Validator |
-| **Testing** | JUnit / Mockito |
-
----
-
-## 📂 Project Structure
-
-```
-Task-Tracker/
-├── src/
-│   ├── main/
-│   │   ├── java/com/tasktracker/
-│   │   │   ├── controller/        # REST controllers
-│   │   │   ├── service/           # Business logic
-│   │   │   ├── repository/        # JPA repositories
-│   │   │   ├── model/             # Entities (User, Task, etc.)
-│   │   │   └── config/            # Security and CORS configuration
-│   │   └── resources/
-│   │       ├── application.yml    # Configurations
-│   └── test/                      # Unit & integration tests
-├── pom.xml
-└── README.md
-```
-
----
-
-## ⚙️ Getting Started
-
-### Prerequisites
-
-Make sure you have:
-- Java 21 or above
-- Maven 3.9+
-- (Optional) MySQL database setup
-
-### Installation
+## Run it
 
 ```bash
-git clone https://github.com/Ajay9760/Task-Tracker.git
-cd Task-Tracker
-mvn clean install
+cp .env.example .env        # then set DB_PASSWORD and JWT_SECRET (32+ chars)
+docker compose up --build   # API on http://localhost:8080, Postgres included
 ```
 
----
+Without Docker, run Postgres yourself and export the same variables:
 
+| Variable      | Purpose                              | Default                                      |
+|---------------|--------------------------------------|----------------------------------------------|
+| `DB_URL`      | JDBC URL                             | `jdbc:postgresql://localhost:5432/tasktracker` |
+| `DB_USERNAME` | DB user                              | `postgres`                                   |
+| `DB_PASSWORD` | DB password                          | none (required)                              |
+| `JWT_SECRET`  | HMAC signing key, 32+ characters     | none (required)                              |
 
-You can switch to **H2** for local testing:
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:h2:mem:testdb
-    driver-class-name: org.h2.Driver
-```
-
----
-
-## ▶️ Running the Application
-
-To start the server:
 ```bash
-mvn spring-boot:run
+./mvnw spring-boot:run
 ```
 
-Once started, the backend will be available at:
-```
-http://localhost:8080
-```
+## API
 
----
+All routes except `/api/v1/auth/**` and `/health` need `Authorization: Bearer <token>`.
 
-## 🔗 API Endpoints
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/api/v1/auth/register`, `/api/v1/auth/login` | returns user + JWT |
+| POST | `/api/v1/teams` | creator becomes a member |
+| POST | `/api/v1/teams/{teamId}/members` | add a member |
+| GET | `/api/v1/teams/{teamId}/tasks` | tasks of a team |
+| POST / GET | `/api/v1/teams/tasks/{taskId}/comments` | add / list comments |
+| POST | `/api/v1/tasks` | team members only |
+| GET | `/api/v1/tasks?status=&search=&page=0&size=20` | paginated, only tasks from your teams; `size` capped at 100 |
+| GET / PUT / DELETE | `/api/v1/tasks/{taskId}` | membership / ownership enforced |
+| PATCH | `/api/v1/tasks/{taskId}/assign`, `/status` | acting user always comes from the JWT |
 
-| Method | Endpoint | Description | Auth |
-|--------|-----------|--------------|------|
-| **POST** | `/api/auth/register` | Register a new user | ❌ |
-| **POST** | `/api/auth/login` | Authenticate & get JWT | ❌ |
-| **GET** | `/api/tasks` | Get all tasks for logged-in user | ✅ |
-| **POST** | `/api/tasks` | Create a new task | ✅ |
-| **PUT** | `/api/tasks/{id}` | Update a task | ✅ |
-| **DELETE** | `/api/tasks/{id}` | Delete a task | ✅ |
+Paged responses look like `{ "content": [...], "page": 0, "size": 20, "totalElements": 42, "totalPages": 3 }`.
 
----
+## Tests
 
-
-Example:
-```
-/assets/screenshots/dashboard.png
-/assets/screenshots/api-response.png
+```bash
+./mvnw verify
 ```
 
-## 🤝 Contributing
+The suite runs against in-memory H2 (no external services): Mockito unit tests for the
+auth and task services (including permission failures), `@DataJpaTest` tests for the
+paginated and team-scoped queries, and `@WebMvcTest` tests for request validation, status
+codes and the rule that the acting user comes from the token, never the request body.
+GitHub Actions runs `mvn verify` on every push and pull request.
 
-1. Fork this repository  
-2. Create a feature branch:  
-   ```bash
-   git checkout -b feature/YourFeature
-   ```  
-3. Commit your changes:  
-   ```bash
-   git commit -m "Add: YourFeature"
-   ```  
-4. Push to your branch and open a Pull Request  
+## Design notes
 
----
+- **Acting user comes from the JWT.** Early versions accepted a `currentUserId` field in the
+  request body for assign/status calls, which let any logged-in user impersonate another.
+  Controllers now read the user from the `Authentication` object only.
+- **Team-scoped reads.** Task queries filter by the caller's team membership in JPQL, so
+  pagination counts and results never include other teams' tasks.
+- **No secrets in the repo.** Database password and JWT key are read from the environment.
 
-## 📜 License
+## Known gaps
 
-This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
-
----
-
-## 📧 Contact
-
-**Author:** Ajay Adire  
-**GitHub:** [Ajay9760](https://github.com/Ajay9760)  
-**Project Link:** [Task Tracker](https://github.com/Ajay9760/Task-Tracker)
-
-
-
+- Adding a team member does not yet check that the caller owns the team.
+- Team task and comment listing are not yet scoped to team membership.
+- `Attachment` exists as an entity only; there is no upload endpoint.
+- No refresh tokens or role model beyond team ownership.
