@@ -22,7 +22,7 @@ public class TeamController {
     public ResponseEntity<TeamResponse> createTeam(
             @Valid @RequestBody CreateTeamRequest request,
             Authentication authentication) {
-        String userId = (String) authentication.getPrincipal();
+        String userId = authentication.getName();
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(teamService.createTeam(userId, request));
     }
@@ -44,7 +44,7 @@ public class TeamController {
             @PathVariable String taskId,
             @Valid @RequestBody CreateCommentRequest request,
             Authentication authentication) {
-        String userId = (String) authentication.getPrincipal();
+        String userId = authentication.getName();
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(teamService.addComment(taskId, userId, request));
     }

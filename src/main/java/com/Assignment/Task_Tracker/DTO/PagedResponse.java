@@ -1,0 +1,20 @@
+package com.Assignment.Task_Tracker.DTO;
+
+import org.springframework.data.domain.Page;
+
+import java.util.List;
+
+/**
+ * Stable JSON shape for paginated results (avoids serializing Spring's PageImpl directly).
+ */
+public record PagedResponse<T>(List<T> content, int page, int size, long totalElements, int totalPages) {
+
+    public static <T> PagedResponse<T> from(Page<T> page) {
+        return new PagedResponse<>(
+                page.getContent(),
+                page.getNumber(),
+                page.getSize(),
+                page.getTotalElements(),
+                page.getTotalPages());
+    }
+}
