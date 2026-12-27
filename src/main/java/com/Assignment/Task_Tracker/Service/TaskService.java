@@ -1,24 +1,26 @@
 package com.Assignment.Task_Tracker.Service;
 
 import com.Assignment.Task_Tracker.DTO.CreateTaskRequest;
+import com.Assignment.Task_Tracker.DTO.PagedResponse;
 import com.Assignment.Task_Tracker.DTO.TaskResponse;
 import com.Assignment.Task_Tracker.DTO.UpdateTaskRequest;
 import com.Assignment.Task_Tracker.Entity.Task;
 import com.Assignment.Task_Tracker.Entity.Team;
 import com.Assignment.Task_Tracker.Entity.User;
+import com.Assignment.Task_Tracker.Exception.BadRequestException;
 import com.Assignment.Task_Tracker.Exception.ResourceNotFoundException;
 import com.Assignment.Task_Tracker.Repository.TaskRepository;
 import com.Assignment.Task_Tracker.Repository.TeamRepository;
 import com.Assignment.Task_Tracker.Repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -49,7 +51,7 @@ public class TaskService {
 
         // Check if the user is a member of the team
         if (!team.getMembers().contains(user)) {
-            throw new IllegalStateException(String.format("User %s is not authorized to create tasks in team %s", 
+            throw new SecurityException(String.format("User %s is not authorized to create tasks in team %s",
                 user.getId(), team.getId()));
         }
 
@@ -92,36 +94,43 @@ public class TaskService {
     }
 
     @Transactional(readOnly = true)
-    public List<TaskResponse> getAllTasks(String status, String search) {
-        log.debug("Fetching tasks with status: {}, search: {}", status, search);
-        
-        List<Task> tasks;
-        if (search != null && !search.trim().isEmpty()) {
-            tasks = taskRepository.findByProjectIdAndStatus(search, Task.TaskStatus.valueOf(search));
-        } else if (status != null && !status.trim().isEmpty()) {
-            tasks = taskRepository.findByStatus(Task.TaskStatus.valueOf(status));
-        } else {
-            tasks = taskRepository.findAll();
-        }
+    public PagedResponse<TaskResponse> getAllTasks(String userId, String status, String search, Pageable pageable) {
+        log.debug("Fetching tasks for user {} with status: {}, search: {}", userId, status, search);
 
-        return tasks.stream()
-                .map(this::mapToTaskResponse)
-                .collect(Collectors.toList());
+        boolean hasSearch = search != null && !search.isBlank();
+        boolean hasStatus = status != null && !status.isBlank();
+        Task.TaskStatus taskStatus = hasStatus ? parseStatus(status) : null;
+
+        Page<Task> page;
+        if (hasSearch && hasStatus) {
+            page = taskRepository.searchVisibleByStatus(userId, search.trim(), taskStatus, pageable);
+        } else if (hasSearch) {
+            page = taskRepository.searchVisible(userId, search.trim(), pageable);
+        } else if (hasStatus) {
+            page = taskRepository.findVisibleByStatus(userId, taskStatus, pageable);
+        } else {
+            page = taskRepository.findVisible(userId, pageable);
+        }
+        return PagedResponse.from(page.map(this::mapToTaskResponse));
     }
 
     @Transactional(readOnly = true)
-    public TaskResponse getTaskById(String taskId) {
+    public TaskResponse getTaskById(String taskId, String userId) {
         log.debug("Fetching task with id: {}", taskId);
-        Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new ResourceNotFoundException("Task not found with id: " + taskId));
+        Task task = findTask(taskId);
+        requireTeamMember(task, userId);
         return mapToTaskResponse(task);
     }
 
     @Transactional
-    public TaskResponse updateTask(String taskId, UpdateTaskRequest request) {
+    public TaskResponse updateTask(String taskId, String currentUserId, UpdateTaskRequest request) {
         log.info("Updating task with id: {}", taskId);
-        Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new ResourceNotFoundException("Task not found with id: " + taskId));
+        Task task = findTask(taskId);
+        User currentUser = findUser(currentUserId);
+        boolean isAssignee = task.getAssignedTo() != null && task.getAssignedTo().equals(currentUser);
+        if (!isAssignee && !isCreatorOrTeamOwner(task, currentUser)) {
+            throw new SecurityException("You don't have permission to update this task");
+        }
 
         if (request.getTitle() != null && !request.getTitle().trim().isEmpty()) {
             task.setTitle(request.getTitle().trim());
@@ -133,7 +142,7 @@ public class TaskService {
             task.setDueDate(request.getDueDate());
         }
         if (request.getStatus() != null && !request.getStatus().trim().isEmpty()) {
-            task.setStatus(Task.TaskStatus.valueOf(request.getStatus().toUpperCase()));
+            task.setStatus(parseStatus(request.getStatus()));
         }
 
         task = taskRepository.save(task);
@@ -189,15 +198,11 @@ public class TaskService {
             throw new SecurityException("You don't have permission to update this task's status");
         }
 
-        try {
-            Task.TaskStatus newStatus = Task.TaskStatus.valueOf(status.toUpperCase());
-            task.setStatus(newStatus);
-            task = taskRepository.save(task);
-            log.info("Updated status of task {} to {}", taskId, newStatus);
-            return mapToTaskResponse(task);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Invalid status value: " + status);
-        }
+        Task.TaskStatus newStatus = parseStatus(status);
+        task.setStatus(newStatus);
+        task = taskRepository.save(task);
+        log.info("Updated status of task {} to {}", taskId, newStatus);
+        return mapToTaskResponse(task);
     }
 
     @Transactional
@@ -217,6 +222,38 @@ public class TaskService {
         
         taskRepository.delete(task);
         log.info("Deleted task with id: {}", taskId);
+    }
+
+    private Task findTask(String taskId) {
+        return taskRepository.findById(taskId)
+                .orElseThrow(() -> new ResourceNotFoundException("Task not found with id: " + taskId));
+    }
+
+    private User findUser(String userId) {
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", "id", userId));
+    }
+
+    private Task.TaskStatus parseStatus(String status) {
+        if (status == null || status.isBlank()) {
+            throw new BadRequestException("Status is required");
+        }
+        try {
+            return Task.TaskStatus.valueOf(status.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Invalid status value: " + status);
+        }
+    }
+
+    private void requireTeamMember(Task task, String userId) {
+        boolean member = task.getTeam().getMembers().stream().anyMatch(m -> m.getId().equals(userId));
+        if (!member) {
+            throw new SecurityException("You are not a member of this task's team");
+        }
+    }
+
+    private boolean isCreatorOrTeamOwner(Task task, User user) {
+        return task.getCreatedBy().equals(user) || task.getTeam().getCreatedBy().equals(user);
     }
 
     private TaskResponse mapToTaskResponse(Task task) {
